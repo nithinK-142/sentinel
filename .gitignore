@@ -1,0 +1,27 @@
+# Environment
+.env
+.env.*
+!.env.example
+
+# Go
+/bin/
+/vendor/
+*.test
+*.out
+
+# Web
+/web/node_modules/
+/web/dist/
+/web/.vite/
+
+# Runtime data
+/data/
+*.log
+/tmp
+
+# Editors and operating systems
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db

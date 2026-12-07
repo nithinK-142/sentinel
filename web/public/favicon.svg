@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="74" y1="25" x2="440" y2="492" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#171633"/>
+      <stop offset="1" stop-color="#080916"/>
+    </linearGradient>
+    <linearGradient id="violet" x1="148" y1="92" x2="353" y2="420" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D0B7FF"/>
+      <stop offset=".48" stop-color="#8B5CF6"/>
+      <stop offset="1" stop-color="#5145D8"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="274" y1="224" x2="465" y2="224" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B69AFF" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#7654F5" stop-opacity=".04"/>
+    </linearGradient>
+    <linearGradient id="tower" x1="216" y1="224" x2="299" y2="410" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#BCA5FF"/>
+      <stop offset="1" stop-color="#6651D8"/>
+    </linearGradient>
+    <linearGradient id="rock" x1="94" y1="376" x2="416" y2="454" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B9A0FF"/>
+      <stop offset=".5" stop-color="#8063EB"/>
+      <stop offset="1" stop-color="#4335A9"/>
+    </linearGradient>
+    <filter id="softGlow" x="116" y="124" width="370" height="222" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+    <filter id="windowGlow" x="204" y="169" width="105" height="86" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+    <clipPath id="tile"><rect x="16" y="16" width="480" height="480" rx="104"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <circle cx="248" cy="246" r="164" fill="#6D4CE8" opacity=".08" filter="url(#softGlow)"/>
+
+    <!-- Light beam -->
+    <path d="M270 208L472 142V311L270 251V208Z" fill="url(#beam)"/>
+
+    <!-- Crescent sweep -->
+    <path d="M180 327C123 289 108 214 143 151C178 87 255 60 320 89C279 51 220 42 169 65C91 101 59 190 96 268C112 302 139 326 171 341L180 327Z" fill="url(#violet)"/>
+
+    <!-- Lighthouse tower -->
+    <path d="M206 233L306 233L330 418H180L206 233Z" fill="url(#tower)"/>
+    <path d="M223 249H290L306 397H204L223 249Z" fill="#17132D" opacity=".94"/>
+
+    <!-- Gallery / lantern base -->
+    <path d="M190 220L205 207H309L324 220L311 239H203L190 220Z" fill="#A890FF"/>
+    <path d="M201 220H313L306 229H208L201 220Z" fill="#4C3DAA"/>
+
+    <!-- Lantern room -->
+    <path d="M204 164H310L300 210H214L204 164Z" fill="#211A43" stroke="#BBA6FF" stroke-width="5"/>
+    <path d="M213 174H301V207H213V174Z" fill="#F7DCA3" opacity=".13"/>
+    <path d="M218 176H240V205H218V176Z" fill="#FFE3A7"/>
+    <path d="M250 172H278V207H250V172Z" fill="#FFE9B4"/>
+    <path d="M286 176H298V205H286V176Z" fill="#FFE3A7"/>
+    <path d="M218 176H240V205H218V176Z" fill="#FFE4A4" filter="url(#windowGlow)" opacity=".65"/>
+
+    <!-- Roof -->
+    <path d="M190 164L205 146L257 126L310 146L326 164L310 160H205L190 164Z" fill="url(#violet)"/>
+    <path d="M247 128L251 105L263 96L272 106L274 130L247 128Z" fill="#A68AFF"/>
+    <path d="M251 105L263 96L263 128H251V105Z" fill="#D3C1FF"/>
+
+    <!-- Tower door -->
+    <path d="M247 321H270V368H247V321Z" fill="#F4D39A"/>
+    <path d="M247 321H270V368H247V321Z" fill="#F4D39A" filter="url(#windowGlow)" opacity=".3"/>
+
+    <!-- Rocky base -->
+    <path d="M52 414L142 364L201 375L239 402L267 390L325 408L390 445L460 461H40L52 414Z" fill="url(#rock)"/>
+    <path d="M52 414L142 364L201 375L239 402L173 394L116 408L52 414Z" fill="#D0BCFF" opacity=".76"/>
+    <path d="M239 402L267 390L325 408L390 445L304 422L267 413Z" fill="#5D48C8"/>
+    <path d="M40 461L112 424L173 394L146 424L86 461H40Z" fill="#17132F" opacity=".9"/>
+  </g>
+  <rect x="16.5" y="16.5" width="479" height="479" rx="103.5" stroke="#8C78E8" stroke-opacity=".18"/>
+</svg>
