@@ -29,3 +29,14 @@ func ParseWindow(value string) time.Duration {
 	}
 	return window
 }
+
+func ParseLimit(value string, fallback, maximum int) int {
+	limit, err := strconv.Atoi(value)
+	if err != nil || limit < 1 {
+		return fallback
+	}
+	if limit > maximum {
+		return maximum
+	}
+	return limit
+}

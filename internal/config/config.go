@@ -14,6 +14,7 @@ type Config struct {
 	WebDir          string
 	CollectorURL    string
 	PrometheusURL   string
+	LokiURL         string
 	UpstreamTimeout time.Duration
 }
 
@@ -32,6 +33,7 @@ func Load() (Config, error) {
 		WebDir:          env("WEB_DIR", "web/dist"),
 		CollectorURL:    strings.TrimRight(env("COLLECTOR_URL", "http://127.0.0.1:13133"), "/"),
 		PrometheusURL:   strings.TrimRight(env("PROMETHEUS_URL", "http://127.0.0.1:9090"), "/"),
+		LokiURL:         strings.TrimRight(env("LOKI_URL", "http://127.0.0.1:3100"), "/"),
 		UpstreamTimeout: timeout,
 	}, nil
 }

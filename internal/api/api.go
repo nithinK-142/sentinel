@@ -31,6 +31,7 @@ func New(cfg config.Config) http.Handler {
 	mux.HandleFunc("/api/health", health)
 	mux.HandleFunc("/api/status", a.status)
 	mux.HandleFunc("/api/metrics", a.metrics)
+	mux.HandleFunc("/api/logs", a.logs)
 
 	if info, err := os.Stat(cfg.WebDir); err == nil && info.IsDir() {
 		mux.Handle("/", http.FileServer(http.Dir(cfg.WebDir)))
@@ -51,6 +52,7 @@ func (a *api) status(w http.ResponseWriter, r *http.Request) {
 	}{
 		{"OpenTelemetry Collector", a.cfg.CollectorURL, "/"},
 		{"Prometheus", a.cfg.PrometheusURL, "/-/healthy"},
+		{"Loki", a.cfg.LokiURL, "/ready"},
 	}
 
 	results := make([]sourceStatus, 0, len(sources))
