@@ -1,16 +1,36 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/nithinK-142/sentinel/internal/config"
 	"github.com/nithinK-142/sentinel/utils"
 )
 
+type api struct {
+	cfg    config.Config
+	client *http.Client
+}
+
+type sourceStatus struct {
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	LatencyMS int64  `json:"latency_ms"`
+}
+
 func New(cfg config.Config) http.Handler {
+	a := &api{
+		cfg:    cfg,
+		client: &http.Client{Timeout: cfg.UpstreamTimeout},
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", health)
+	mux.HandleFunc("/api/status", a.status)
+	mux.HandleFunc("/api/metrics", a.metrics)
 
 	if info, err := os.Stat(cfg.WebDir); err == nil && info.IsDir() {
 		mux.Handle("/", http.FileServer(http.Dir(cfg.WebDir)))
@@ -21,4 +41,58 @@ func New(cfg config.Config) http.Handler {
 
 func health(w http.ResponseWriter, _ *http.Request) {
 	utils.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (a *api) status(w http.ResponseWriter, r *http.Request) {
+	sources := []struct {
+		name string
+		url  string
+		path string
+	}{
+		{"OpenTelemetry Collector", a.cfg.CollectorURL, "/"},
+		{"Prometheus", a.cfg.PrometheusURL, "/-/healthy"},
+	}
+
+	results := make([]sourceStatus, 0, len(sources))
+	allUp := true
+	for _, source := range sources {
+		result := a.checkSource(r.Context(), source.url+source.path, source.name)
+		results = append(results, result)
+		if result.Status != "up" {
+			allUp = false
+		}
+	}
+
+	status := "healthy"
+	if !allUp {
+		status = "degraded"
+	}
+	utils.WriteJSON(w, http.StatusOK, map[string]any{
+		"status":       status,
+		"data_sources": results,
+	})
+}
+
+func (a *api) checkSource(ctx context.Context, endpoint, name string) sourceStatus {
+	result := sourceStatus{Name: name, Status: "down"}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return result
+	}
+
+	started := time.Now()
+	response, err := a.client.Do(request)
+	result.LatencyMS = time.Since(started).Milliseconds()
+	if err != nil {
+		return result
+	}
+	defer response.Body.Close()
+
+	if response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices {
+		result.Status = "up"
+	}
+	return result
 }

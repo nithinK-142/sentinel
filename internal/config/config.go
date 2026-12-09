@@ -4,13 +4,17 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 )
 
 type Config struct {
-	HTTPAddr string
-	WebDir   string
+	HTTPAddr        string
+	WebDir          string
+	CollectorURL    string
+	PrometheusURL   string
+	UpstreamTimeout time.Duration
 }
 
 func Load() (Config, error) {
@@ -18,9 +22,17 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("failed to load .env file: %w", err)
 	}
 
+	timeout, err := time.ParseDuration(os.Getenv("UPSTREAM_TIMEOUT"))
+	if err != nil || timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+
 	return Config{
-		HTTPAddr: env("HTTP_ADDR", "127.0.0.1:8080"),
-		WebDir:   env("WEB_DIR", "web/dist"),
+		HTTPAddr:        env("HTTP_ADDR", "127.0.0.1:8080"),
+		WebDir:          env("WEB_DIR", "web/dist"),
+		CollectorURL:    strings.TrimRight(env("COLLECTOR_URL", "http://127.0.0.1:13133"), "/"),
+		PrometheusURL:   strings.TrimRight(env("PROMETHEUS_URL", "http://127.0.0.1:9090"), "/"),
+		UpstreamTimeout: timeout,
 	}, nil
 }
 
