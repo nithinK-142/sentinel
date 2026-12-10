@@ -30,6 +30,8 @@ func New(cfg config.Config) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", health)
 	mux.HandleFunc("/api/status", a.status)
+	mux.HandleFunc("/api/apps", a.apps)
+	mux.HandleFunc("/api/apps/", a.app)
 	mux.HandleFunc("/api/metrics", a.metrics)
 	mux.HandleFunc("/api/logs", a.logs)
 	mux.HandleFunc("/api/traces", a.traces)

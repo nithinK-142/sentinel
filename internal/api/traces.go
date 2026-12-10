@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -16,7 +17,11 @@ var traceIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{16,32}$`)
 func (a *api) traces(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("query"))
 	if query == "" {
-		query = "{}"
+		if service := strings.TrimSpace(r.URL.Query().Get("service")); service != "" {
+			query = fmt.Sprintf(`{ resource.service.name = %q }`, service)
+		} else {
+			query = "{}"
+		}
 	}
 	if len(query) > 4096 {
 		utils.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "TraceQL query is too long"})

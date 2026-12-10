@@ -33,7 +33,11 @@ type lokiResponse struct {
 func (a *api) logs(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("query"))
 	if query == "" {
-		query = `{service_name=~".+"}`
+		if service := strings.TrimSpace(r.URL.Query().Get("service")); service != "" {
+			query = fmt.Sprintf(`{service_name=%q}`, service)
+		} else {
+			query = `{service_name=~".+"}`
+		}
 	}
 	if len(query) > 4096 {
 		utils.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "LogQL query is too long"})
