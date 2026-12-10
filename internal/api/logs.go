@@ -18,7 +18,9 @@ type logEntry struct {
 	Service   string            `json:"service"`
 	Level     string            `json:"level"`
 	Line      string            `json:"line"`
-	Labels    map[string]string `json:"labels"`
+	TraceID   string            `json:"trace_id,omitempty"`
+	SpanID    string            `json:"span_id,omitempty"`
+	Fields    map[string]string `json:"fields"`
 }
 
 type lokiResponse struct {
@@ -32,8 +34,9 @@ type lokiResponse struct {
 
 func (a *api) logs(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("query"))
+	service := strings.TrimSpace(r.URL.Query().Get("service"))
 	if query == "" {
-		if service := strings.TrimSpace(r.URL.Query().Get("service")); service != "" {
+		if service != "" {
 			query = fmt.Sprintf(`{service_name=%q}`, service)
 		} else {
 			query = `{service_name=~".+"}`
@@ -51,7 +54,7 @@ func (a *api) logs(w http.ResponseWriter, r *http.Request) {
 	if direction != "forward" {
 		direction = "backward"
 	}
-	limit := utils.ParseLimit(r.URL.Query().Get("limit"), 100, 500)
+	limit := utils.ParseLimit(r.URL.Query().Get("limit"), 200, 500)
 
 	params := url.Values{
 		"query":     {query},
@@ -87,40 +90,48 @@ func (a *api) logs(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 
-			labels := make(map[string]string, len(stream.Stream)+4)
+			fields := make(map[string]string, len(stream.Stream)+12)
 			for key, label := range stream.Stream {
-				labels[key] = label
+				fields[key] = label
 			}
 			if len(value) > 2 {
 				var metadata map[string]any
 				if json.Unmarshal(value[2], &metadata) == nil {
-					for key, item := range metadata {
-						labels[key] = fmt.Sprint(item)
+					mergeLogFields(fields, metadata)
+				}
+			}
+
+			// Native Loki OTLP ingestion stores LogRecord attributes as structured
+			// metadata. Winston JSON bodies are also expanded for older exporters.
+			message := line
+			var bodyFields map[string]any
+			if json.Unmarshal([]byte(line), &bodyFields) == nil {
+				mergeLogFields(fields, bodyFields)
+				for _, key := range []string{"message", "msg", "body", "event"} {
+					if value, ok := bodyFields[key].(string); ok && strings.TrimSpace(value) != "" {
+						message = value
+						break
 					}
 				}
 			}
 
-			service := labels["service_name"]
-			if service == "" {
-				service = labels["service"]
+			serviceName := firstLogField(fields, "service_name", "service.name", "service")
+			if serviceName == "" {
+				serviceName = "unknown"
 			}
-			if service == "" {
-				service = "unknown"
-			}
-			level := labels["level"]
-			if level == "" {
-				level = labels["severity_text"]
-			}
+			level := strings.ToLower(firstLogField(fields, "severity_text", "severityText", "detected_level", "level"))
 			if level == "" {
 				level = "unknown"
 			}
 
 			logs = append(logs, logEntry{
 				Timestamp: time.Unix(0, nanoseconds).UTC(),
-				Service:   service,
+				Service:   serviceName,
 				Level:     level,
-				Line:      line,
-				Labels:    labels,
+				Line:      message,
+				TraceID:   firstLogField(fields, "trace_id", "traceId", "traceID"),
+				SpanID:    firstLogField(fields, "span_id", "spanId", "spanID"),
+				Fields:    fields,
 			})
 		}
 	}
@@ -143,4 +154,35 @@ func (a *api) logs(w http.ResponseWriter, r *http.Request) {
 		"count":     len(logs),
 		"logs":      logs,
 	})
+}
+
+func mergeLogFields(target map[string]string, source map[string]any) {
+	for key, value := range source {
+		if key == "" || value == nil {
+			continue
+		}
+		target[key] = logFieldValue(value)
+	}
+}
+
+func logFieldValue(value any) string {
+	switch value := value.(type) {
+	case string:
+		return value
+	case map[string]any, []any:
+		encoded, err := json.Marshal(value)
+		if err == nil {
+			return string(encoded)
+		}
+	}
+	return fmt.Sprint(value)
+}
+
+func firstLogField(fields map[string]string, keys ...string) string {
+	for _, key := range keys {
+		if value := strings.TrimSpace(fields[key]); value != "" {
+			return value
+		}
+	}
+	return ""
 }

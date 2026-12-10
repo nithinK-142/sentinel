@@ -23,8 +23,9 @@ type appSummary struct {
 }
 
 type stringValues struct {
-	Data   []string `json:"data"`
-	Values []string `json:"values"`
+	Data      []string `json:"data"`
+	Values    []string `json:"values"`
+	TagValues []string `json:"tagValues"`
 }
 
 func (a *api) apps(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +128,10 @@ func (a *api) labelValues(r *http.Request, baseURL, path string, params url.Valu
 	if len(result.Data) > 0 {
 		return result.Data
 	}
-	return result.Values
+	if len(result.Values) > 0 {
+		return result.Values
+	}
+	return result.TagValues
 }
 
 func queryString(params url.Values) string {
