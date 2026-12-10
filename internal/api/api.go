@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/nithinK-142/sentinel/internal/config"
@@ -38,10 +40,43 @@ func New(cfg config.Config) http.Handler {
 	mux.HandleFunc("/api/traces/", a.trace)
 
 	if info, err := os.Stat(cfg.WebDir); err == nil && info.IsDir() {
-		mux.Handle("/", http.FileServer(http.Dir(cfg.WebDir)))
+		mux.Handle("/", spaHandler(cfg.WebDir))
 	}
 
 	return mux
+}
+
+func spaHandler(directory string) http.Handler {
+	files := http.FileServer(http.Dir(directory))
+	index := filepath.Join(directory, "index.html")
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.NotFound(w, r)
+			return
+		}
+
+		relative := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
+		if relative == "." {
+			files.ServeHTTP(w, r)
+			return
+		}
+		if !filepath.IsLocal(relative) {
+			http.NotFound(w, r)
+			return
+		}
+
+		candidate := filepath.Join(directory, relative)
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			files.ServeHTTP(w, r)
+			return
+		}
+		if !strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html") {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFile(w, r, index)
+	})
 }
 
 func health(w http.ResponseWriter, _ *http.Request) {
