@@ -7,7 +7,7 @@ WEB_PM := $(shell if command -v pnpm >/dev/null 2>&1; then echo pnpm; elif comma
 
 help:
 	@printf '%s\n' \
-		'make install    Install Go and Web dependencies' \
+		'make install    Download Go modules and install Web dependencies' \
 		'make api        Run Go API with Air or go run fallback' \
 		'make web        Run Web development server' \
 		'make dev        Run API and Web together' \
@@ -31,7 +31,7 @@ check-web:
 
 install: check-api check-web
 	go mod download
-	cd web && $(WEB_PM) ci
+	cd web && if [ "$(WEB_PM)" = pnpm ]; then pnpm install --frozen-lockfile; else npm install --no-package-lock; fi
 
 api: check-api
 	@if command -v air >/dev/null 2>&1; then \
