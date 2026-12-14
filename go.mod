@@ -1,5 +1,5 @@
 module github.com/nithinK-142/sentinel
 
-go 1.27.4
+go 1.27.5
 
 require github.com/joho/godotenv v1.5.1
