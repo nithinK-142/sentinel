@@ -274,16 +274,6 @@ button, input, select { font: inherit; }
 
 /* Logs: show request context in the event list and full attributes on demand. */
 .log-toolbar { border-color: var(--border); background: #191c1f; }
-.log-summary { align-items: center; flex-wrap: wrap; }
-.log-summary-item { display: inline-flex; align-items: center; gap: 7px; }
-.log-summary-dot { width: 6px; height: 6px; border-radius: 50%; }
-.log-summary-dot.neutral { background: #9ca5ae; }
-.log-summary-dot.error { background: #d17e7e; }
-.log-summary-dot.warning { background: #d3ae70; }
-.log-summary-dot.info { background: #76b9a8; }
-.log-summary-value { color: #e2e5e9; font-family: "Geist Mono", ui-monospace, monospace; font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.log-summary-label { color: #929aa4; font-size: 10px; }
-.log-filter-count { margin-left: auto; }
 .log-table-card { overflow: hidden; border-color: var(--border); background: #191c1f; }
 .log-table-row { cursor: pointer; outline-offset: -2px; }
 .log-table-row:hover { background: #22262b; }
@@ -314,16 +304,9 @@ button, input, select { font: inherit; }
   .metric-panel-wide { grid-column: auto; }
   .timeseries-chart svg { height: 180px; }
   .chart-legend { padding-left: 42px; }
-  .log-summary { gap: 10px 14px; }
-  .log-filter-count { width: 100%; margin-left: 0; }
   .log-attribute { grid-template-columns: 1fr; gap: 4px; }
 }
 
-.log-activity-card { border-color: var(--border); background: #191c1f; }
-.log-activity-bars { display: flex; height: 64px; align-items: end; gap: 4px; border-bottom: 1px solid #343a41; background: repeating-linear-gradient(to bottom, transparent 0, transparent 20px, rgba(255,255,255,.035) 21px); }
-.log-activity-bar { flex: 1 1 0; min-width: 2px; border-radius: 2px 2px 0 0; background: #48515b; opacity: .65; transition: opacity .12s ease; }
-.log-activity-bar[data-active] { background: #7c9f98; opacity: .95; }
-.log-activity-bar:hover { background: #a99be7; opacity: 1; }
 .metric-name-badge { max-width: 100%; overflow-wrap: anywhere; white-space: normal; text-transform: none; }
 
 .trace-modal-title { min-width: min(680px, calc(100vw - 180px)); }

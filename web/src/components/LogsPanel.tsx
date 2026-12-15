@@ -1,8 +1,18 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Badge, Button, Card, Divider, Drawer, Group, Select, Stack, Table, Text, TextInput } from '@mantine/core'
+import { useEffect, useRef, useState } from 'react'
+import { Alert, Badge, Button, Card, Divider, Drawer, Group, Loader, Select, Stack, Table, Text, TextInput } from '@mantine/core'
 import type { LogEntry } from '../types'
 import { getLogs } from '../api'
-import { EmptyState, LoadingState, RangeSelect } from './shared'
+import { EmptyState, LoadingState } from './shared'
+
+const logPageSize = 100
+const logRanges = [
+  { value: '15m', label: '15 minutes' },
+  { value: '1h', label: '1 hour' },
+  { value: '6h', label: '6 hours' },
+  { value: '24h', label: '24 hours' },
+  { value: '7d', label: '7 days' },
+  { value: '14d', label: '14 days' },
+]
 
 function field(fields: Record<string, string>, ...keys: string[]) {
   for (const key of keys) {
@@ -26,72 +36,131 @@ function LogSeverity({ level }: { level: string }) {
   return <Badge color={severityColor(level)} variant="light" className="log-severity">{level.toUpperCase()}</Badge>
 }
 
-function LogSummary({ label, value, color }: { label: string; value: number; color: string }) {
-  return <div className="log-summary-item"><span className={`log-summary-dot ${color}`} /><span className="log-summary-value">{value}</span><span className="log-summary-label">{label}</span></div>
+function logKey(log: LogEntry) {
+  return `${log.timestamp}|${log.trace_id ?? ''}|${log.span_id ?? ''}|${log.line}|${JSON.stringify(log.fields ?? {})}`
 }
 
-
-function LogActivity({ logs, range }: { logs: LogEntry[]; range: string }) {
-  const seconds: Record<string, number> = { '15m': 15 * 60, '1h': 60 * 60, '6h': 6 * 60 * 60, '24h': 24 * 60 * 60, '7d': 7 * 24 * 60 * 60 }
-  const duration = seconds[range] ?? 60 * 60
-  const now = Date.now() / 1000
-  const start = now - duration
-  const buckets = Array.from({ length: 32 }, () => 0)
-  for (const log of logs) {
-    const timestamp = new Date(log.timestamp).getTime() / 1000
-    const index = Math.floor(((timestamp - start) / duration) * buckets.length)
-    if (index >= 0 && index < buckets.length) buckets[index] += 1
-  }
-  const maximum = Math.max(...buckets, 1)
-  const first = new Date(start * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  const last = new Date(now * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+function LogTable({ logs, onSelect }: { logs: LogEntry[]; onSelect: (log: LogEntry) => void }) {
+  if (logs.length === 0) return null
 
   return (
-    <Card className="log-activity-card" withBorder padding="md">
-      <Group justify="space-between" mb="sm"><div><Text fw={620} size="sm">Recent event activity</Text><Text c="dimmed" size="xs">Distribution across the returned log sample · {logs.length} events</Text></div><Text c="dimmed" size="xs">{range}</Text></Group>
-      <div className="log-activity-bars" role="img" aria-label={`Log event distribution over ${range}`}>
-        {buckets.map((count, index) => <span key={index} className="log-activity-bar" style={{ height: `${Math.max(3, (count / maximum) * 100)}%` }} title={`${count} events · ${new Date((start + (index / buckets.length) * duration) * 1000).toLocaleString()}`} data-active={count > 0 || undefined} />)}
-      </div>
-      <Group justify="space-between" mt={5}><Text c="dimmed" size="xs" className="mono">{first}</Text><Text c="dimmed" size="xs" className="mono">{last}</Text></Group>
+    <Card className="log-table-card" withBorder padding={0}>
+      <Group justify="space-between" px="md" py="sm">
+        <div><Text fw={620} size="sm">Events</Text><Text c="dimmed" size="xs">Select an event to inspect its attributes.</Text></div>
+        <Badge color="gray" variant="light">{logs.length.toLocaleString()}</Badge>
+      </Group>
+      <Divider color="dark.4" />
+      <Table.ScrollContainer minWidth={760}>
+        <Table verticalSpacing="sm" horizontalSpacing="md" highlightOnHover>
+          <Table.Thead><Table.Tr><Table.Th>Time</Table.Th><Table.Th>Severity</Table.Th><Table.Th>Event</Table.Th><Table.Th>Request</Table.Th><Table.Th ta="right">Status</Table.Th></Table.Tr></Table.Thead>
+          <Table.Tbody>
+            {logs.map((log) => {
+              const attributes = log.fields ?? {}
+              const method = field(attributes, 'http.request.method', 'http_request_method', 'method', 'http_method')
+              const route = field(attributes, 'http.route', 'http_route', 'route', 'url.path')
+              const status = field(attributes, 'http.response.status_code', 'http_response_status_code', 'status_code', 'http_status_code')
+              const duration = field(attributes, 'duration_ms', 'duration_milliseconds', 'duration', 'http.server.duration')
+              return (
+                <Table.Tr key={logKey(log)} className="log-table-row" onClick={() => onSelect(log)} tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(log) } }}>
+                  <Table.Td><Text className="mono log-time" title={new Date(log.timestamp).toLocaleString()}>{new Date(log.timestamp).toLocaleTimeString()}</Text></Table.Td>
+                  <Table.Td><LogSeverity level={log.level} /></Table.Td>
+                  <Table.Td><Text size="sm" className="log-event-message">{log.line}</Text><Text size="xs" c="dimmed" className="log-event-meta">{duration ? `${duration} ms` : ''}</Text></Table.Td>
+                  <Table.Td><Text size="xs" className="log-request-route">{method && <span className="log-method">{method}</span>} {route || '—'}</Text></Table.Td>
+                  <Table.Td ta="right">{status ? <Badge color={Number(status) >= 500 ? 'red' : Number(status) >= 400 ? 'yellow' : 'gray'} variant="light">{status}</Badge> : <Text c="dimmed" size="xs">—</Text>}</Table.Td>
+                </Table.Tr>
+              )
+            })}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
     </Card>
   )
 }
 
-export function LogsPanel({ app, onTraceChange }: { app: string; onTraceChange: (traceID: string | null) => void }) {
-  const [range, setRange] = useState('1h')
+export function LogsPanel({ app, active, refreshKey, onTraceChange }: { app: string; active: boolean; refreshKey: number; onTraceChange: (traceID: string | null) => void }) {
   const [logs, setLogs] = useState<LogEntry[]>([])
-  const [level, setLevel] = useState('all')
-  const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<LogEntry | null>(null)
-  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [range, setRange] = useState('1h')
+  const [search, setSearch] = useState('')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [level, setLevel] = useState('all')
+  const [loading, setLoading] = useState(false)
+  const [pageDirection, setPageDirection] = useState<'newer' | 'older' | null>(null)
+  const requestID = useRef(0)
+  const [hasOlder, setHasOlder] = useState(false)
+  const [hasNewer, setHasNewer] = useState(false)
+  const [olderCursor, setOlderCursor] = useState<string | null>(null)
+  const [newerCursor, setNewerCursor] = useState<string | null>(null)
+  const previousQuery = useRef(`${app}|${range}|${searchQuery}|${level}`)
 
   useEffect(() => {
+    const timeout = window.setTimeout(() => setSearchQuery(search.trim()), 300)
+    return () => window.clearTimeout(timeout)
+  }, [search])
+
+  useEffect(() => {
+    const currentRequest = ++requestID.current
+    if (!active) return
+
     let cancelled = false
+    const queryKey = `${app}|${range}|${searchQuery}|${level}`
+    if (previousQuery.current !== queryKey) {
+      setLogs([])
+      previousQuery.current = queryKey
+    }
     setLoading(true)
+    setPageDirection(null)
     setError('')
-    getLogs(app, range).then((data) => { if (!cancelled) setLogs(data.logs ?? []) })
-      .catch((cause) => { if (!cancelled) setError(cause instanceof Error ? cause.message : 'Could not load logs') })
-      .finally(() => { if (!cancelled) setLoading(false) })
+    setHasOlder(false)
+    setHasNewer(false)
+    setOlderCursor(null)
+    setNewerCursor(null)
+
+    getLogs(app, range, { limit: logPageSize, search: searchQuery, level })
+      .then((data) => {
+        if (cancelled || requestID.current !== currentRequest) return
+        setLogs(data.logs ?? [])
+        setHasOlder(data.has_older)
+        setHasNewer(data.has_newer)
+        setOlderCursor(data.older_cursor ?? null)
+        setNewerCursor(data.newer_cursor ?? null)
+      })
+      .catch((cause) => {
+        if (!cancelled && requestID.current === currentRequest) setError(cause instanceof Error ? cause.message : 'Could not load logs')
+      })
+      .finally(() => { if (!cancelled && requestID.current === currentRequest) setLoading(false) })
+
     return () => { cancelled = true }
-  }, [app, range])
+  }, [active, app, range, searchQuery, level, refreshKey])
 
-  const counts = useMemo(() => logs.reduce((result, log) => {
-    const severity = log.level.toLowerCase()
-    if (severity === 'error' || severity === 'fatal') result.errors += 1
-    else if (severity === 'warn' || severity === 'warning') result.warnings += 1
-    else if (severity === 'info') result.info += 1
-    else result.other += 1
-    return result
-  }, { errors: 0, warnings: 0, info: 0, other: 0 }), [logs])
+  async function changePage(direction: 'newer' | 'older') {
+    const cursor = direction === 'older' ? olderCursor : newerCursor
+    if (!cursor || pageDirection !== null) return
 
-  const normalizedSearch = search.trim().toLowerCase()
-  const filtered = logs.filter((log) => {
-    const normalizedLevel = log.level.toLowerCase()
-    const matchesLevel = level === 'all' || (level === 'warn' ? normalizedLevel === 'warn' || normalizedLevel === 'warning' : level === 'error' ? normalizedLevel === 'error' || normalizedLevel === 'fatal' : normalizedLevel === level)
-    const searchableText = `${log.line} ${Object.entries(log.fields ?? {}).map(([key, value]) => `${key} ${value}`).join(' ')}`.toLowerCase()
-    return matchesLevel && (!normalizedSearch || searchableText.includes(normalizedSearch))
-  })
+    const currentRequest = ++requestID.current
+    setPageDirection(direction)
+    setError('')
+    try {
+      const data = await getLogs(app, range, {
+        limit: logPageSize,
+        search: searchQuery,
+        level,
+        before: direction === 'older' ? cursor : undefined,
+        after: direction === 'newer' ? cursor : undefined,
+      })
+      if (requestID.current !== currentRequest) return
+      setLogs(data.logs ?? [])
+      setHasOlder(data.has_older)
+      setHasNewer(data.has_newer)
+      setOlderCursor(data.older_cursor ?? null)
+      setNewerCursor(data.newer_cursor ?? null)
+    } catch (cause) {
+      if (requestID.current === currentRequest) setError(cause instanceof Error ? cause.message : `Could not load ${direction} logs`)
+    } finally {
+      if (requestID.current === currentRequest) setPageDirection(null)
+    }
+  }
 
   const selectedFields = selected?.fields ?? {}
   const selectedRoute = field(selectedFields, 'http.route', 'http_route', 'route', 'url.path')
@@ -101,60 +170,36 @@ export function LogsPanel({ app, onTraceChange }: { app: string; onTraceChange: 
 
   return (
     <Stack gap="lg">
-      <Group justify="space-between" align="end">
-        <div><Text className="section-label" mb={4}>EVENT STREAM</Text><Text fw={650} size="lg">Logs</Text><Text c="dimmed" size="xs">Structured application events from {app}.</Text></div>
-        <RangeSelect value={range} onChange={setRange} />
-      </Group>
-
-      {logs.length > 0 && !loading && <LogActivity logs={logs} range={range} />}
+      <div>
+        <Text className="section-label" mb={4}>OBSERVABILITY</Text>
+        <Text fw={650} size="lg">Logs</Text>
+        <Text c="dimmed" size="xs">{app}</Text>
+      </div>
 
       <Card className="log-toolbar" withBorder padding="md">
-        <Group grow align="end">
-          <TextInput label="Find in messages and fields" placeholder="route, request ID, error text…" value={search} onChange={(event) => setSearch(event.currentTarget.value)} size="sm" />
-          <Select label="Severity" aria-label="Log severity" size="sm" data={[{ value: 'all', label: 'All severities' }, { value: 'error', label: 'Error' }, { value: 'warn', label: 'Warning' }, { value: 'info', label: 'Info' }, { value: 'debug', label: 'Debug' }]} value={level} onChange={(value) => setLevel(value ?? 'all')} allowDeselect={false} />
-        </Group>
-        <Group className="log-summary" gap="lg" mt="md">
-          <LogSummary label="Events loaded" value={logs.length} color="neutral" />
-          <LogSummary label="Errors" value={counts.errors} color="error" />
-          <LogSummary label="Warnings" value={counts.warnings} color="warning" />
-          <LogSummary label="Info" value={counts.info} color="info" />
-          <Text size="xs" c="dimmed" className="log-filter-count">{filtered.length} matching</Text>
-        </Group>
+        <Stack gap="sm">
+          <Group grow align="end">
+            <TextInput label="Search" placeholder="Message, request ID, error…" value={search} onChange={(event) => setSearch(event.currentTarget.value)} size="sm" />
+            <Select label="Severity" size="sm" data={[{ value: 'all', label: 'All severities' }, { value: 'error', label: 'Error' }, { value: 'warn', label: 'Warning' }, { value: 'info', label: 'Info' }, { value: 'debug', label: 'Debug' }]} value={level} onChange={(value) => setLevel(value ?? 'all')} allowDeselect={false} />
+            <Select label="Range" size="sm" data={logRanges} value={range} onChange={(value) => setRange(value ?? '1h')} allowDeselect={false} />
+          </Group>
+          <Text size="xs" c="dimmed">Showing {logs.length.toLocaleString()} events per page · newest first</Text>
+        </Stack>
       </Card>
 
-      {loading ? <LoadingState label="Fetching recent log events…" /> : error ? <EmptyState title="Logs could not be loaded" detail={error} /> : filtered.length === 0 ? (
-        <EmptyState
-          title={logs.length > 0 ? 'No events match these filters' : 'No log events received'}
-          detail={logs.length > 0 ? 'Try a different message or severity filter.' : `Loki has no events for ${app} in this time range. Check that the application exports OTLP logs and that the Collector logs pipeline is running.`}
-        />
+      {error && <Alert color="red" variant="light" title="Log request failed">{error}</Alert>}
+      {loading && logs.length === 0 ? <LoadingState label="Loading logs…" /> : logs.length === 0 ? (
+        <EmptyState title="No matching logs" detail={`No events found for ${app} in this time range.`} />
       ) : (
-        <Card className="log-table-card" withBorder padding={0}>
-          <Group justify="space-between" px="md" py="sm"><div><Text fw={620} size="sm">Recent events</Text><Text c="dimmed" size="xs">Select an event to inspect its request context and attributes.</Text></div><Badge color="gray" variant="light">{filtered.length} events</Badge></Group>
-          <Divider color="dark.4" />
-          <Table.ScrollContainer minWidth={760}>
-            <Table verticalSpacing="sm" horizontalSpacing="md" highlightOnHover>
-              <Table.Thead><Table.Tr><Table.Th>Time</Table.Th><Table.Th>Severity</Table.Th><Table.Th>Event</Table.Th><Table.Th>Request</Table.Th><Table.Th ta="right">Status</Table.Th></Table.Tr></Table.Thead>
-              <Table.Tbody>
-                {filtered.map((log, index) => {
-                  const attributes = log.fields ?? {}
-                  const method = field(attributes, 'http.request.method', 'http_request_method', 'method', 'http_method')
-                  const route = field(attributes, 'http.route', 'http_route', 'route', 'url.path')
-                  const status = field(attributes, 'http.response.status_code', 'http_response_status_code', 'status_code', 'http_status_code')
-                  const duration = field(attributes, 'duration_ms', 'duration_milliseconds', 'duration', 'http.server.duration')
-                  return (
-                    <Table.Tr key={`${log.timestamp}-${log.trace_id ?? ''}-${index}`} className="log-table-row" onClick={() => setSelected(log)} tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelected(log) } }}>
-                      <Table.Td><Text className="mono log-time" title={new Date(log.timestamp).toLocaleString()}>{new Date(log.timestamp).toLocaleTimeString()}</Text></Table.Td>
-                      <Table.Td><LogSeverity level={log.level} /></Table.Td>
-                      <Table.Td><Text size="sm" className="log-event-message">{log.line}</Text><Text size="xs" c="dimmed" className="log-event-meta">{duration ? `${duration} ms` : ''}</Text></Table.Td>
-                      <Table.Td><Text size="xs" className="log-request-route">{method && <span className="log-method">{method}</span>} {route || '—'}</Text></Table.Td>
-                      <Table.Td ta="right">{status ? <Badge color={Number(status) >= 500 ? 'red' : Number(status) >= 400 ? 'yellow' : 'gray'} variant="light">{status}</Badge> : <Text c="dimmed" size="xs">—</Text>}</Table.Td>
-                    </Table.Tr>
-                  )
-                })}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
-        </Card>
+        <>
+          <LogTable logs={logs} onSelect={setSelected} />
+          {loading && <Group gap="xs"><Loader size="xs" color="gray" /><Text size="xs" c="dimmed">Refreshing logs…</Text></Group>}
+          <Group justify="space-between">
+            <Button size="xs" variant="default" color="gray" disabled={!hasNewer || pageDirection !== null || loading} loading={pageDirection === 'newer'} onClick={() => void changePage('newer')}>Newer logs</Button>
+            <Text size="xs" c="dimmed">{logs.length} events</Text>
+            <Button size="xs" variant="default" color="gray" disabled={!hasOlder || pageDirection !== null || loading} loading={pageDirection === 'older'} onClick={() => void changePage('older')}>Older logs</Button>
+          </Group>
+        </>
       )}
 
       <Drawer opened={selected !== null} onClose={() => setSelected(null)} position="right" size="min(560px, 100vw)" title={<div><Text fw={650}>Log event</Text><Text size="xs" c="dimmed">{selected && new Date(selected.timestamp).toLocaleString()}</Text></div>} overlayProps={{ backgroundOpacity: 0.5, blur: 1 }}>

@@ -38,6 +38,10 @@ export interface LogsResponse {
   status: string
   query: string
   count: number
+  has_older: boolean
+  has_newer: boolean
+  older_cursor?: string
+  newer_cursor?: string
   logs: LogEntry[]
 }
 

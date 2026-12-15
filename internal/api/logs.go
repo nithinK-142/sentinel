@@ -13,6 +13,11 @@ import (
 	"github.com/nithinK-142/sentinel/utils"
 )
 
+const (
+	defaultLogLimit = 100
+	maxLogLimit     = 100
+)
+
 type logEntry struct {
 	Timestamp time.Time         `json:"timestamp"`
 	Service   string            `json:"service"`
@@ -33,35 +38,60 @@ type lokiResponse struct {
 }
 
 func (a *api) logs(w http.ResponseWriter, r *http.Request) {
-	query := strings.TrimSpace(r.URL.Query().Get("query"))
-	service := strings.TrimSpace(r.URL.Query().Get("service"))
-	if query == "" {
-		if service != "" {
-			query = fmt.Sprintf(`{service_name=%q}`, service)
-		} else {
-			query = `{service_name=~".+"}`
-		}
-	}
-	if len(query) > 4096 {
-		utils.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "LogQL query is too long"})
+	query, err := buildLogQuery(
+		r.URL.Query().Get("service"),
+		r.URL.Query().Get("query"),
+		r.URL.Query().Get("search"),
+		r.URL.Query().Get("level"),
+	)
+	if err != nil {
+		utils.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 
-	window := utils.ParseWindow(r.URL.Query().Get("range"))
-	end := time.Now().UTC()
-	start := end.Add(-window)
-	direction := r.URL.Query().Get("direction")
-	if direction != "forward" {
-		direction = "backward"
+	before := strings.TrimSpace(r.URL.Query().Get("before"))
+	after := strings.TrimSpace(r.URL.Query().Get("after"))
+	if before != "" && after != "" {
+		utils.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "use either before or after, not both"})
+		return
 	}
-	limit := utils.ParseLimit(r.URL.Query().Get("limit"), 200, 500)
 
+	now := time.Now().UTC()
+	start, end := now.Add(-parseLogWindow(r.URL.Query().Get("range"))), now
+	direction := "backward"
+	if before != "" {
+		cursor, err := parseLogCursor(before)
+		if err != nil {
+			utils.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid older log cursor"})
+			return
+		}
+		end = cursor.Add(-time.Nanosecond)
+	}
+	if after != "" {
+		cursor, err := parseLogCursor(after)
+		if err != nil {
+			utils.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid newer log cursor"})
+			return
+		}
+		start = cursor.Add(time.Nanosecond)
+		direction = "forward"
+	}
+
+	if !start.Before(end) {
+		utils.WriteJSON(w, http.StatusOK, map[string]any{
+			"status": "success", "query": query, "count": 0,
+			"logs": []logEntry{}, "has_older": false, "has_newer": false,
+		})
+		return
+	}
+
+	limit := utils.ParseLimit(r.URL.Query().Get("limit"), defaultLogLimit, maxLogLimit)
 	params := url.Values{
 		"query":     {query},
 		"start":     {strconv.FormatInt(start.UnixNano(), 10)},
 		"end":       {strconv.FormatInt(end.UnixNano(), 10)},
 		"direction": {direction},
-		"limit":     {strconv.Itoa(limit)},
+		"limit":     {strconv.Itoa(limit + 1)},
 	}
 	body, ok := a.fetch(w, r, a.cfg.LokiURL, "/loki/api/v1/query_range", params)
 	if !ok {
@@ -74,6 +104,95 @@ func (a *api) logs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	logs := decodeLokiLogs(response)
+	sort.Slice(logs, func(i, j int) bool {
+		return logs[i].Timestamp.After(logs[j].Timestamp)
+	})
+
+	hasMore := len(logs) > limit
+	if direction == "forward" {
+		if hasMore {
+			logs = logs[1:]
+		}
+	} else if hasMore {
+		logs = logs[:limit]
+	}
+
+	hasOlder, hasNewer := false, false
+	if len(logs) > 0 {
+		if direction == "forward" {
+			hasOlder, hasNewer = true, hasMore
+		} else {
+			hasNewer, hasOlder = before != "", hasMore
+		}
+	}
+
+	result := map[string]any{
+		"status":    "success",
+		"query":     query,
+		"count":     len(logs),
+		"logs":      logs,
+		"has_older": hasOlder,
+		"has_newer": hasNewer,
+	}
+	if len(logs) > 0 {
+		result["older_cursor"] = strconv.FormatInt(logs[len(logs)-1].Timestamp.UnixNano(), 10)
+		result["newer_cursor"] = strconv.FormatInt(logs[0].Timestamp.UnixNano(), 10)
+	}
+	utils.WriteJSON(w, http.StatusOK, result)
+}
+
+func parseLogCursor(value string) (time.Time, error) {
+	nanoseconds, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || nanoseconds <= 0 {
+		return time.Time{}, fmt.Errorf("invalid log cursor")
+	}
+	return time.Unix(0, nanoseconds).UTC(), nil
+}
+
+func buildLogQuery(service, customQuery, search, level string) (string, error) {
+	query := strings.TrimSpace(customQuery)
+	if query == "" {
+		service = strings.TrimSpace(service)
+		if service == "" {
+			query = `{service_name=~".+"}`
+		} else {
+			query = fmt.Sprintf(`{service_name=%q}`, service)
+		}
+	}
+	if len(query) > 4096 {
+		return "", fmt.Errorf("LogQL query is too long")
+	}
+
+	search = strings.TrimSpace(search)
+	if len(search) > 256 {
+		return "", fmt.Errorf("log search must be under 256 characters")
+	}
+	if search != "" {
+		query += " |= " + strconv.Quote(search)
+	}
+
+	var severity string
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "", "all":
+	case "error":
+		severity = "ERROR|FATAL"
+	case "warn", "warning":
+		severity = "WARN|WARNING"
+	case "info":
+		severity = "INFO"
+	case "debug":
+		severity = "DEBUG|TRACE"
+	default:
+		return "", fmt.Errorf("unsupported log severity")
+	}
+	if severity != "" {
+		query += ` | severity_text=~"(?i)^(` + severity + `)$" or detected_level=~"(?i)^(` + severity + `)$" or level=~"(?i)^(` + severity + `)$"`
+	}
+	return query, nil
+}
+
+func decodeLokiLogs(response lokiResponse) []logEntry {
 	logs := make([]logEntry, 0)
 	for _, stream := range response.Data.Result {
 		for _, value := range stream.Values {
@@ -101,8 +220,7 @@ func (a *api) logs(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
-			// Native Loki OTLP ingestion stores LogRecord attributes as structured
-			// metadata. Winston JSON bodies are also expanded for older exporters.
+			// Expand native Loki structured metadata and JSON log bodies into fields.
 			message := line
 			var bodyFields map[string]any
 			if json.Unmarshal([]byte(line), &bodyFields) == nil {
@@ -135,25 +253,7 @@ func (a *api) logs(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
-
-	sort.Slice(logs, func(i, j int) bool {
-		if direction == "forward" {
-			return logs[i].Timestamp.Before(logs[j].Timestamp)
-		}
-		return logs[i].Timestamp.After(logs[j].Timestamp)
-	})
-
-	if len(logs) > limit {
-		logs = logs[:limit]
-	}
-
-	utils.WriteJSON(w, http.StatusOK, map[string]any{
-		"status":    "success",
-		"query":     query,
-		"direction": direction,
-		"count":     len(logs),
-		"logs":      logs,
-	})
+	return logs
 }
 
 func mergeLogFields(target map[string]string, source map[string]any) {
@@ -185,4 +285,14 @@ func firstLogField(fields map[string]string, keys ...string) string {
 		}
 	}
 	return ""
+}
+
+func parseLogWindow(value string) time.Duration {
+	if daysValue, ok := strings.CutSuffix(value, "d"); ok {
+		days, err := strconv.Atoi(daysValue)
+		if err == nil && days >= 1 && days <= 14 {
+			return time.Duration(days) * 24 * time.Hour
+		}
+	}
+	return utils.ParseWindow(value)
 }

@@ -319,7 +319,7 @@ function ApplicationView({ app, section, refreshKey, onSectionChange, traceID, o
         </Tabs.List>
         <Tabs.Panel value="overview" pt="lg"><ApplicationOverview app={app} onSectionChange={onSectionChange} /></Tabs.Panel>
         <Tabs.Panel value="metrics" pt="lg"><MetricsPanel app={app.name} refreshKey={refreshKey} /></Tabs.Panel>
-        <Tabs.Panel value="logs" pt="lg"><LogsPanel app={app.name} onTraceChange={onTraceChange} /></Tabs.Panel>
+        <Tabs.Panel value="logs" pt="lg"><LogsPanel app={app.name} active={section === 'logs'} refreshKey={refreshKey} onTraceChange={onTraceChange} /></Tabs.Panel>
         <Tabs.Panel value="traces" pt="lg"><TracesPanel app={app.name} traceID={traceID} refreshKey={refreshKey} onTraceChange={onTraceChange} /></Tabs.Panel>
       </Tabs>
     </Stack>
