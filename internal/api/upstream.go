@@ -23,6 +23,7 @@ func (a *api) fetch(w http.ResponseWriter, r *http.Request, baseURL, path string
 		return nil, false
 	}
 
+	request.Header.Set("Cache-Control", "no-cache")
 	response, err := a.client.Do(request)
 	if err != nil {
 		utils.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": "telemetry service is unavailable"})
@@ -58,5 +59,6 @@ func (a *api) proxy(w http.ResponseWriter, r *http.Request, baseURL, path string
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(body)
 }

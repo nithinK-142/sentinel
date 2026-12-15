@@ -112,6 +112,7 @@ func (a *api) labelValues(r *http.Request, baseURL, path string, params url.Valu
 	if err != nil {
 		return nil
 	}
+	request.Header.Set("Cache-Control", "no-cache")
 	response, err := a.client.Do(request)
 	if err != nil {
 		return nil

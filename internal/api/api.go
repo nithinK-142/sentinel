@@ -124,6 +124,7 @@ func (a *api) checkSource(ctx context.Context, endpoint, name string) sourceStat
 	if err != nil {
 		return result
 	}
+	request.Header.Set("Cache-Control", "no-cache")
 
 	started := time.Now()
 	response, err := a.client.Do(request)

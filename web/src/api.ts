@@ -10,7 +10,7 @@ import type {
 async function request<T>(path: string, params?: Record<string, string>): Promise<T> {
   const query = new URLSearchParams(params)
   const suffix = query.size ? `?${query}` : ''
-  const response = await fetch(`/api${path}${suffix}`)
+  const response = await fetch(`/api${path}${suffix}`, { cache: 'no-store' })
   const payload = await response.json().catch(() => ({})) as { error?: string; message?: string }
 
   if (!response.ok) {
