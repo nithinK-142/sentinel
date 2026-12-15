@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Badge, Card, Group, Loader, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core'
 import { getAppMetrics, getMetrics } from '../api'
 import type { PrometheusResponse, PrometheusSeries } from '../types'
@@ -124,13 +124,14 @@ function MetricCard({ label, value, detail, tone }: { label: string; value: stri
   )
 }
 
-export function MetricsPanel({ app }: { app: string }) {
+export function MetricsPanel({ app, refreshKey }: { app: string; refreshKey: number }) {
   const [metrics, setMetrics] = useState<string[]>([])
   const [range, setRange] = useState('1h')
   const [result, setResult] = useState<QueryResults | null>(null)
   const [catalogLoading, setCatalogLoading] = useState(true)
   const [queryLoading, setQueryLoading] = useState(false)
   const [catalogFor, setCatalogFor] = useState('')
+  const previousApp = useRef(app)
   const [error, setError] = useState('')
   const loading = catalogLoading || queryLoading
 
@@ -138,8 +139,11 @@ export function MetricsPanel({ app }: { app: string }) {
     let cancelled = false
     setCatalogLoading(true)
     setCatalogFor('')
-    setMetrics([])
-    setResult(null)
+    if (previousApp.current !== app) {
+      setMetrics([])
+      setResult(null)
+      previousApp.current = app
+    }
     setError('')
     getAppMetrics(app)
       .then((data) => {
@@ -201,7 +205,7 @@ export function MetricsPanel({ app }: { app: string }) {
       .finally(() => { if (!cancelled) setQueryLoading(false) })
 
     return () => { cancelled = true }
-  }, [app, range, requestMetric, histogramBucket, catalogLoading, catalogFor])
+  }, [app, range, requestMetric, histogramBucket, catalogLoading, catalogFor, refreshKey])
 
   const rateLine = useMemo(() => sumSeries(result?.rate ?? null), [result?.rate])
   const errorLine = useMemo(() => errorRateSeries(result?.statuses ?? null), [result?.statuses])
@@ -215,6 +219,10 @@ export function MetricsPanel({ app }: { app: string }) {
   const currentErrorRate = latestFromPoints(errorLine)
   const currentP95 = latestValue(result?.p95?.data?.result?.[0])
   const latencyScale = unit === 's' ? 1000 : unit === 'us' ? 0.001 : unit === 'ns' ? 0.000001 : 1
+  const latencyValue = currentP95 === null ? 'No data' : formatDuration(currentP95 * latencyScale)
+  const latencyDetail = currentP95 !== null
+    ? '95% of requests finish within this time'
+    : currentRate === 0 ? `No requests in latest ${rateWindow(range)} window` : 'No histogram samples available'
 
   return (
     <Stack gap="lg">
@@ -226,7 +234,8 @@ export function MetricsPanel({ app }: { app: string }) {
         <RangeSelect value={range} onChange={setRange} />
       </Group>
 
-      {loading && !result ? <LoadingState label="Discovering application metrics…" /> : error ? <Alert color="red" variant="light" title="Metrics unavailable">{error}</Alert> : !requestMetric && !histogramBucket ? (
+      {error && <Alert color="red" variant="light" title="Metrics unavailable">{error}</Alert>}
+      {loading && !result ? <LoadingState label="Discovering application metrics…" /> : !requestMetric && !histogramBucket ? (
         <Stack gap="md">
           <EmptyState title="No standard request metrics found" detail={`Sentinel has not found a request counter or duration histogram for ${app}. The service may be sending custom metrics only.`} />
           {metrics.length > 0 && <Card className="metric-panel" withBorder padding="md"><Text fw={620} size="sm" mb="xs">Other metrics received</Text><Text c="dimmed" size="xs" mb="sm">These metrics are available, but do not form the standard HTTP rate/latency views.</Text><Group gap={7}>{metrics.slice(0, 24).map((name) => <Badge key={name} color="gray" variant="light" className="metric-name-badge">{name.replaceAll('_', ' ')}</Badge>)}</Group></Card>}
@@ -236,7 +245,7 @@ export function MetricsPanel({ app }: { app: string }) {
           <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
             <MetricCard label="Requests / second" value={currentRate === null ? '—' : formatNumber(currentRate, 2)} detail="Current traffic" tone="rate" />
             <MetricCard label="5xx error rate" value={currentErrorRate === null ? '—' : `${formatNumber(currentErrorRate, 2)}%`} detail="Failed server requests" tone="error" />
-            <MetricCard label="P95 latency" value={currentP95 === null ? '—' : formatDuration(currentP95 * latencyScale)} detail="95% of requests finish within this time" tone="latency" />
+            <MetricCard label="P95 latency" value={latencyValue} detail={latencyDetail} tone="latency" />
           </SimpleGrid>
 
           <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="md">

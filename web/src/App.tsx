@@ -75,9 +75,11 @@ function App() {
   const section = route.section
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
 
   const refresh = useCallback(async () => {
     setLoading(true)
+    setRefreshKey((current) => current + 1)
     setError('')
     try {
       const [catalog, sources] = await Promise.all([getApps(), getStatus()])
@@ -152,7 +154,7 @@ function App() {
         <div className="content">
           {error && <Alert color="red" variant="light" title="Could not refresh workspace" mb="lg">{error}. Existing results are kept on screen; retry with Refresh data.</Alert>}
           {loading && apps.length === 0 ? <Loading /> : activeApp ? (
-            <ApplicationView app={activeApp} section={section} onSectionChange={changeSection} traceID={route.traceID} onTraceChange={(traceID) => navigate({ ...route, section: 'traces', traceID }, traceID === null)} />
+            <ApplicationView app={activeApp} section={section} refreshKey={refreshKey} onSectionChange={changeSection} traceID={route.traceID} onTraceChange={(traceID) => navigate({ ...route, section: 'traces', traceID }, traceID === null)} />
           ) : (
             <WorkspaceOverview apps={apps} status={status} onOpenApp={openApp} />
           )}
@@ -294,9 +296,10 @@ function SummaryCard({ label, value, detail }: { label: string; value: string; d
   )
 }
 
-function ApplicationView({ app, section, onSectionChange, traceID, onTraceChange }: {
+function ApplicationView({ app, section, refreshKey, onSectionChange, traceID, onTraceChange }: {
   app: AppSummary
   section: Section
+  refreshKey: number
   onSectionChange: (section: Section) => void
   traceID: string | null
   onTraceChange: (traceID: string | null) => void
@@ -315,9 +318,9 @@ function ApplicationView({ app, section, onSectionChange, traceID, onTraceChange
           {tabs.map((tab) => <Tabs.Tab key={tab.value} value={tab.value}>{tab.label}</Tabs.Tab>)}
         </Tabs.List>
         <Tabs.Panel value="overview" pt="lg"><ApplicationOverview app={app} onSectionChange={onSectionChange} /></Tabs.Panel>
-        <Tabs.Panel value="metrics" pt="lg"><MetricsPanel app={app.name} /></Tabs.Panel>
+        <Tabs.Panel value="metrics" pt="lg"><MetricsPanel app={app.name} refreshKey={refreshKey} /></Tabs.Panel>
         <Tabs.Panel value="logs" pt="lg"><LogsPanel app={app.name} onTraceChange={onTraceChange} /></Tabs.Panel>
-        <Tabs.Panel value="traces" pt="lg"><TracesPanel app={app.name} traceID={traceID} onTraceChange={onTraceChange} /></Tabs.Panel>
+        <Tabs.Panel value="traces" pt="lg"><TracesPanel app={app.name} traceID={traceID} refreshKey={refreshKey} onTraceChange={onTraceChange} /></Tabs.Panel>
       </Tabs>
     </Stack>
   )

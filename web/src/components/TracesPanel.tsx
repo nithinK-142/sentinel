@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Alert, Badge, Button, Card, Divider, Group, Modal, SimpleGrid, Stack, Table, Text } from '@mantine/core'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, Badge, Button, Card, Divider, Group, Loader, Modal, SimpleGrid, Stack, Table, Text } from '@mantine/core'
 import type { TraceSearchResponse, TraceSummary } from '../types'
 import { getTrace, getTraces } from '../api'
 import { EmptyState, LoadingState, RangeSelect } from './shared'
@@ -187,7 +187,7 @@ function TraceWaterfall({ detail }: { detail: unknown }) {
   )
 }
 
-export function TracesPanel({ app, traceID, onTraceChange }: { app: string; traceID: string | null; onTraceChange: (traceID: string | null) => void }) {
+export function TracesPanel({ app, traceID, refreshKey, onTraceChange }: { app: string; traceID: string | null; refreshKey: number; onTraceChange: (traceID: string | null) => void }) {
   const [range, setRange] = useState('1h')
   const [traces, setTraces] = useState<TraceSummary[]>([])
   const [detail, setDetail] = useState<unknown>(null)
@@ -196,16 +196,22 @@ export function TracesPanel({ app, traceID, onTraceChange }: { app: string; trac
   const [error, setError] = useState('')
   const [detailError, setDetailError] = useState('')
   const [traceCopied, setTraceCopied] = useState(false)
+  const previousQuery = useRef(`${app}|${range}`)
 
   useEffect(() => {
     let cancelled = false
+    const queryKey = `${app}|${range}`
+    if (previousQuery.current !== queryKey) {
+      setTraces([])
+      previousQuery.current = queryKey
+    }
     setLoading(true)
     setError('')
     getTraces(app, range).then((data: TraceSearchResponse) => { if (!cancelled) setTraces(data.traces ?? []) })
       .catch((cause) => { if (!cancelled) setError(cause instanceof Error ? cause.message : 'Could not load traces') })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [app, range])
+  }, [app, range, refreshKey])
 
   useEffect(() => {
     if (!traceID) {
@@ -225,7 +231,7 @@ export function TracesPanel({ app, traceID, onTraceChange }: { app: string; trac
       .catch((cause) => { if (!cancelled) setDetailError(cause instanceof Error ? cause.message : 'Could not load trace') })
       .finally(() => { if (!cancelled) setDetailLoading(false) })
     return () => { cancelled = true }
-  }, [traceID])
+  }, [traceID, refreshKey])
 
   const selected: TraceSummary | null = traceID
     ? traces.find((trace) => trace.traceID === traceID) ?? { traceID, rootTraceName: 'Request' }
@@ -237,7 +243,8 @@ export function TracesPanel({ app, traceID, onTraceChange }: { app: string; trac
         <div><Text className="section-label" mb={4}>DISTRIBUTED REQUESTS</Text><Text fw={650} size="lg">Traces</Text><Text c="dimmed" size="xs">End-to-end requests received from {app}. Select a row to inspect the operations inside it.</Text></div>
         <RangeSelect value={range} onChange={setRange} />
       </Group>
-      {loading ? <LoadingState label="Searching recent traces…" /> : error ? <Alert color="red" variant="light" title="Traces unavailable">{error}</Alert> : traces.length === 0 ? <EmptyState title="No requests traced" detail={`Tempo has no traces for ${app} in this time range. Check the application's OTLP trace exporter and service.name resource attribute.`} /> : (
+      {error && <Alert color="red" variant="light" title="Traces unavailable">{error}</Alert>}
+      {loading && traces.length === 0 ? <LoadingState label="Searching recent traces…" /> : traces.length === 0 ? <EmptyState title="No requests traced" detail={`Tempo has no traces for ${app} in this time range. Check the application's OTLP trace exporter and service.name resource attribute.`} /> : (
         <Card className="trace-list-card" padding={0} withBorder>
           <Group justify="space-between" px="md" py="sm"><div><Text fw={620} size="sm">Recent requests</Text><Text c="dimmed" size="xs">Slow requests and failures are easiest to spot by duration.</Text></div><Badge color="gray" variant="light">{traces.length} traces</Badge></Group>
           <Divider color="dark.4" />
@@ -249,6 +256,7 @@ export function TracesPanel({ app, traceID, onTraceChange }: { app: string; trac
           </Table.ScrollContainer>
         </Card>
       )}
+      {loading && traces.length > 0 && <Group gap="xs"><Loader size="xs" color="gray" /><Text size="xs" c="dimmed">Refreshing traces…</Text></Group>}
       <Modal
         opened={traceID !== null}
         onClose={() => onTraceChange(null)}
